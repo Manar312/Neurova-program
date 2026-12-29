@@ -70,7 +70,8 @@ one label grows the others too: the training split goes from 127,655 to 148,509 
 toxic_comment_lstm.ipynb   the implementation and the run behind the results above
 requirements.txt           python packages
 data/                      train.csv for local runs (not included)
-src/ results/ models/ figures/   earlier script version of the same model, kept for reference
+Report_1_Initialization_Methods.pdf  first report
+Report_2_ReLU_Family.pdf             second report
 ```
 
 ## Run
