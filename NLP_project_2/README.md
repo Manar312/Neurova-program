@@ -80,7 +80,7 @@ Open `toxic_comment_lstm.ipynb` in Colab with a GPU runtime and run all the cell
 has TensorFlow and `kagglehub`, so nothing needs installing. Locally:
 
 ```
-pip install -r requirements.txt kagglehub
+pip install -r requirements.txt
 ```
 
 then run the notebook in order.
