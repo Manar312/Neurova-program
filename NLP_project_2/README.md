@@ -2,82 +2,96 @@
 
 Multi-label classification of Wikipedia comments into six toxicity labels
 (`toxic`, `severe_toxic`, `obscene`, `threat`, `insult`, `identity_hate`) with an
-Embedding + LSTM network in TensorFlow/Keras.
+Embedding + LSTM network in TensorFlow/Keras. `toxic_comment_lstm.ipynb` is the
+implementation: data, preprocessing, split, imbalance handling, model, training and
+evaluation in one notebook.
 
 ## Data
 
-Jigsaw Toxic Comment Classification Challenge, `train.csv` (159,571 comments).
-Download it from
+Jigsaw Toxic Comment Classification Challenge, `train.csv`, 159,571 comments. The notebook
+downloads it with `kagglehub`:
+
 <https://www.kaggle.com/datasets/julian3833/jigsaw-toxic-comment-classification-challenge>
-and put it in `data/train.csv`. It is not included in the archive.
+
+The labels are heavily unbalanced: 89.8% of the comments carry no label at all, `threat` has 478
+positives in the whole file and `identity_hate` 1,405, against 15,294 for `toxic`.
 
 ## Results
 
-Held-out test split, 15,958 comments. Thresholds are tuned on the validation split and applied
-once to the test split.
+Held-out test split, 15,958 comments. One threshold per label is chosen on the validation split by
+exact F1 and then applied once to the test split.
 
-| label | positives | P | R | F1 | ROC-AUC | PR-AUC | tuned thr | F1 tuned |
-|---|---|---|---|---|---|---|---|---|
-| toxic | 1531 | 0.743 | 0.844 | 0.790 | 0.971 | 0.880 | 0.66 | 0.803 |
-| severe_toxic | 158 | 0.219 | 0.911 | 0.353 | 0.988 | 0.437 | 0.77 | 0.462 |
-| obscene | 846 | 0.651 | 0.915 | 0.761 | 0.986 | 0.869 | 0.84 | 0.787 |
-| threat | 48 | 0.000 | 0.000 | 0.000 | 0.956 | 0.056 | 0.33 | 0.093 |
-| insult | 788 | 0.560 | 0.890 | 0.687 | 0.980 | 0.783 | 0.81 | 0.720 |
-| identity_hate | 140 | 0.125 | 0.593 | 0.207 | 0.962 | 0.179 | 0.62 | 0.234 |
+| label | positives | P | R | F1 | ROC-AUC | PR-AUC | threshold |
+|---|---|---|---|---|---|---|---|
+| toxic | 1531 | 0.813 | 0.742 | 0.776 | 0.968 | 0.860 | 0.756 |
+| severe_toxic | 158 | 0.443 | 0.519 | 0.478 | 0.988 | 0.463 | 0.987 |
+| obscene | 846 | 0.746 | 0.825 | 0.783 | 0.987 | 0.873 | 0.755 |
+| threat | 48 | 0.523 | 0.479 | 0.500 | 0.981 | 0.489 | 0.987 |
+| insult | 788 | 0.662 | 0.741 | 0.699 | 0.976 | 0.758 | 0.800 |
+| identity_hate | 140 | 0.369 | 0.514 | 0.430 | 0.970 | 0.364 | 0.935 |
 
-Macro F1 0.466 and micro F1 0.664 at 0.5, macro 0.516 and micro 0.678 with tuned thresholds.
+At a flat 0.5 threshold: macro F1 0.568, micro F1 0.680 (macro P 0.459, R 0.807).
+With the tuned thresholds: macro F1 0.611, micro F1 0.726 (macro P 0.593, R 0.637).
+Macro ROC-AUC 0.978 and macro PR-AUC 0.635 do not depend on the threshold.
 
 ## Model
 
 ```
-Input(150) -> Embedding(50000, 100) -> SpatialDropout1D(0.2) -> LSTM(64, dropout=0.2)
-           -> Dense(64, relu) -> Dropout(0.3) -> Dense(6, sigmoid)
+Input(150) -> Embedding(30000, 100) -> SpatialDropout1D(0.2)
+           -> LSTM(64, dropout=0.2, return_sequences=True)
+           -> concat(GlobalMaxPooling1D, GlobalAveragePooling1D)
+           -> Dense(64, relu) -> Dropout(0.3) -> Dense(6)   logits
 ```
 
-5,046,790 parameters. Loss is binary cross entropy with a positive weight per label
-(negatives/positives, capped at 20). Adam at 1e-3, gradient clipping at 5, batch 256, 4 epochs.
+3,050,886 parameters. The loss is a BCEWithLogits loss with one positive weight per label, set to
+negatives/positives of the oversampled training set (no cap): toxic 3.6, severe_toxic 12.8,
+obscene 5.5, threat 16.8, insult 5.6, identity_hate 13.5. Adam at 1e-3 with gradient clipping at
+5, batch 256, at most 7 epochs. Early stopping monitors macro PR-AUC on the validation split with
+patience 3 and restores the best weights, which was epoch 5 (0.6236).
 
 ## Preprocessing
 
 Lowercase, strip HTML, replace URLs with `url` and IP addresses with `ip`, reduce runs of three or
 more repeated characters to two. Tokenize with `[a-z]+(?:'[a-z]+)?` so contractions stay one token.
-Vocabulary of 50,000 tokens built from the training split only, minimum frequency 3 (out of
-vocabulary: 1.5% train, 2.2% validation, 2.3% test). Sequences padded or truncated to 150 tokens,
-which covers about 90% of the comments. Split 80/10/10, stratified on the label combination:
-127,655 / 15,958 / 15,958.
+Vocabulary of 30,000 tokens built from the training split only, minimum frequency 3. Sequences
+padded or truncated to 150 tokens, which cuts 10.1% of the comments (mean 66.6 tokens, median 35,
+p90 151). Split 80/10/10, stratified on the label combination: 127,655 / 15,958 / 15,958.
+
+## Imbalance handling
+
+Rows that carry a rare label are repeated with replacement until every label reaches 0.6 times the
+positive count of the largest label. Comments carry several labels at once, so repeating a row for
+one label grows the others too: the training split goes from 127,655 to 148,509 rows, and
+`threat` from 386 to 8,321 positives. Validation and test are not touched.
 
 ## Files
 
 ```
-src/preprocess.py    cleaning, tokenization, vocabulary, split, padding
-src/train.py         model, weighted loss, training loop with checkpoints
-src/evaluate.py      test metrics, threshold tuning, figures
-src/load_weights.py  rebuild the model and load models/lstm_toxic_fp16.npz
-models/              weights (float16) and training state
-results/             metrics, history, predictions
-figures/             training curves, PR and ROC curves, distributions
+toxic_comment_lstm.ipynb   the implementation and the run behind the results above
+requirements.txt           python packages
+data/                      train.csv for local runs (not included)
+src/ results/ models/ figures/   earlier script version of the same model, kept for reference
 ```
-
-The weights ship as float16 (9 MB) instead of the full 20 MB model file. `src/load_weights.py`
-rebuilds the network and loads them; predictions differ by at most 8e-4 from the float32 model.
 
 ## Run
 
+Open `toxic_comment_lstm.ipynb` in Colab with a GPU runtime and run all the cells. Colab already
+has TensorFlow and `kagglehub`, so nothing needs installing. Locally:
+
 ```
-pip install -r requirements.txt
-python src/preprocess.py
-python src/train.py --epochs 4
-python src/evaluate.py
+pip install -r requirements.txt kagglehub
 ```
 
-`train.py` saves a checkpoint every 25 seconds and resumes from it, so a long run can be stopped
-and restarted with `--budget` seconds per call.
+then run the notebook in order.
 
 ## Limits
 
-- Trained from scratch without pretrained embeddings, so the rare labels suffer. `threat` has 478
-  positives in the whole file and 48 in the test split: ranking works (ROC-AUC 0.956) but the
-  decision threshold cannot make up for that little data (PR-AUC 0.056).
-- 10% of comments are longer than 150 tokens and are cut.
-- Validation loss went up in the fourth epoch while training loss kept falling, so training stops
-  there.
+- The probabilities are not calibrated. The positive weights push the raw scores high, which is why
+  the tuned thresholds sit between 0.75 and 0.99. The score ranks comments; it is not a confidence.
+- `threat` has 478 positives in the whole file and 48 in the test split. Ranking works (ROC-AUC
+  0.981) but precision and recall are limited by how little data there is.
+- `identity_hate` is the weakest label (F1 0.430, PR-AUC 0.364) with 1,405 positives overall.
+- Validation PR-AUC peaks at epoch 5 and falls afterwards, so training stops there. More epochs
+  alone do not help; the next step would be pretrained embeddings instead of embeddings learned
+  from scratch.
+- 10% of the comments are longer than 150 tokens and are cut.
